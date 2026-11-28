@@ -948,10 +948,17 @@ class App(tk.Tk):
                     "Rows shown above the recorded boat",
                     str(cfg.rows_before_focus),
                 ),
-                (
-                    "auto_interval",
-                    "Auto download interval in minutes (0 = off)",
-                    str(cfg.auto_download_interval_minutes),
+                # Auto download only exists in the overview mode.
+                *(
+                    (
+                        (
+                            "auto_interval",
+                            "Auto download interval in minutes (0 = off)",
+                            str(cfg.auto_download_interval_minutes),
+                        ),
+                    )
+                    if self._overview
+                    else ()
                 ),
             ),
             _check_settings,
@@ -962,7 +969,10 @@ class App(tk.Tk):
         interval = int(values["interval"])
         rows = int(values["rows"])
         show_exit = values["exit"] == "1"
-        auto_interval = int(values["auto_interval"])
+        # Outside the overview mode the stored value stays as it is.
+        auto_interval = int(
+            values.get("auto_interval", cfg.auto_download_interval_minutes)
+        )
         try:
             save_display_settings(
                 values["timezone"], interval, rows, show_exit, auto_interval
@@ -2469,7 +2479,10 @@ def _check_settings(values: dict[str, str]) -> str:
         return "The interval is a whole number of minutes, 0 to 9999."
     if not re.fullmatch(r"\d{1,3}", values["rows"]):
         return "The rows above the recorded boat are a whole number, 0 to 999."
-    if not re.fullmatch(r"\d{1,4}", values["auto_interval"]):
+    # The field only exists in the overview mode.
+    if "auto_interval" in values and not re.fullmatch(
+        r"\d{1,4}", values["auto_interval"]
+    ):
         return "The auto download interval is a whole number of minutes, 0 to 9999."
     return ""
 

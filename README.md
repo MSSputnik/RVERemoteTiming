@@ -94,6 +94,15 @@ Where a module cannot be run, for example in Pydroid 3 on Android, open
 module. It changes to its own folder first, so `config.json` is found there
 (unless `RVE_TIMING_CONFIG` is set to another file).
 
+Copy and paste is unreliable in Pydroid 3, so `main.py` has variables for the
+login parameters (client ID, region, base URL, timezone, station, user name,
+password and the Exit button). A value that is not `None` and not an empty
+string is used for this run instead of the stored one. It is not written to the
+config file until it is saved in the settings dialog. The password is only
+pre-filled on the sign-in screen and is never stored. If there is no config
+file yet, the new file is created with these values in place of the defaults
+(the password is still not written).
+
 For one config file per station, use `run_start.ps1`, `run_3000m.ps1`,
 `run_6000m.ps1` or `run_regattaleitung.ps1`. They start the app with
 `config_start.json`, `config_3000m.json`, `config_6000m.json` or

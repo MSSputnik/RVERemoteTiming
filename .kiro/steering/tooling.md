@@ -46,9 +46,14 @@ dependencies are used.
   `$env:TEMP\checkov_rve\results_cli.txt`).
 - After every `tofu plan -out=tfplan`, validate the plan with checkov. Run from
   `infra/`, and write the plan JSON to the temp folder, not into the repo:
-  `tofu show -json tfplan > $env:TEMP\tfplan.json`, then
-  `uv run checkov -f $env:TEMP\tfplan.json --framework terraform_plan --compact --quiet --output cli --output-file-path $env:TEMP\checkov_rve_plan`
-  (creates `$env:TEMP\checkov_rve_plan\results_cli.txt`). Read that file.
+  `tofu show -json tfplan > $env:TEMP\tfplan.json`, then run:
+
+  ```powershell
+  uv run checkov -f $env:TEMP\tfplan.json --framework terraform_plan `
+    --compact --quiet --output cli --output-file-path $env:TEMP\checkov_rve_plan
+  ```
+
+  This creates `$env:TEMP\checkov_rve_plan\results_cli.txt`. Read that file.
 - If checkov reports any failed check, do not fix or suppress it on your own.
   Show the findings (check ID, resource, short explanation) and ask the user
   how to handle each one: fix it, suppress it with a reason, or accept it.

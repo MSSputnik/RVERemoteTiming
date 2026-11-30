@@ -3,7 +3,7 @@
 import base64
 import json
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -47,11 +47,19 @@ DEFAULT_CONFIG: dict[str, object] = {
 }
 
 
-def create_default_config(path: Path | None = None) -> Path:
-    """Write the configuration file with the default values. Returns its path."""
+def create_default_config(
+    path: Path | None = None, presets: dict[str, object] | None = None
+) -> Path:
+    """Write the configuration file with the default values. Returns its path.
+
+    presets (see preset_values) replace the defaults they name.
+    """
     path = path or config_path()
     try:
-        path.write_text(json.dumps(DEFAULT_CONFIG, indent=2) + "\n", encoding="utf-8")
+        path.write_text(
+            json.dumps({**DEFAULT_CONFIG, **(presets or {})}, indent=2) + "\n",
+            encoding="utf-8",
+        )
     except OSError as exc:
         raise ConfigError(f"Cannot create configuration '{path}': {exc}") from exc
     return path
@@ -204,6 +212,54 @@ def load_config(path: Path | None = None) -> Config:
         refresh_token=refresh_token,
         last_files=last_files,
     )
+
+
+def preset_values(
+    *,
+    client_id: str | None = None,
+    region: str | None = None,
+    base_url: str | None = None,
+    timezone: str | None = None,
+    station: str | None = None,
+    username: str | None = None,
+    show_exit_button: bool | None = None,
+) -> dict[str, object]:
+    """Validate the presets and return the ones that are set, by config key.
+
+    None and an empty string mean "not set".
+    """
+    updates: dict[str, object] = {}
+    for key, value in (
+        ("client_id", client_id),
+        ("region", region),
+        ("base_url", base_url.rstrip("/") if base_url else base_url),
+        ("timezone", timezone),
+        ("station", station),
+        ("username", username),
+    ):
+        if value:
+            updates[key] = value
+    if show_exit_button is not None:
+        updates["show_exit_button"] = bool(show_exit_button)
+    if station and station not in (*STATIONS, OVERVIEW_STATION):
+        raise ConfigError(
+            f"station must be one of {', '.join((*STATIONS, OVERVIEW_STATION))}, "
+            f"got '{station}'"
+        )
+    if timezone:
+        try:
+            ZoneInfo(timezone)
+        except (ZoneInfoNotFoundError, ValueError, OSError):
+            raise ConfigError(f"Unknown timezone '{timezone}'.") from None
+    return updates
+
+
+def apply_presets(config: Config, presets: dict[str, object]) -> Config:
+    """Return the config with the presets in place, without saving them.
+
+    presets comes from preset_values.
+    """
+    return replace(config, **presets)  # type: ignore[arg-type]
 
 
 def save_refresh_token(token: str | None, path: Path | None = None) -> None:

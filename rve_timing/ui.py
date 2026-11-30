@@ -141,9 +141,10 @@ def _parse_planned(value: Any) -> time | None:
 
 
 class App(tk.Tk):
-    def __init__(self, config: Config) -> None:
+    def __init__(self, config: Config, password: str = "") -> None:
         super().__init__()
         self.config_ = config
+        self._preset_password = password  # pre-filled once, never stored
         self._station_timings: dict[str, list[dict[str, Any]]] = {}
         self._status_note = ""  # kept in front of the next overview message
         # Information box of the station view (see _build_information_box).
@@ -385,7 +386,8 @@ class App(tk.Tk):
             row=2, column=0, sticky="e", padx=4, pady=4
         )
         self._user_var = tk.StringVar(value=self.config_.username)
-        self._pw_var = tk.StringVar()
+        self._pw_var = tk.StringVar(value=self._preset_password)
+        self._preset_password = ""
         user = ttk.Entry(frame, textvariable=self._user_var, width=30)
         # Courier: 1, l and I are easy to tell apart when the password is shown.
         base = tkfont.nametofont("TkDefaultFont")
@@ -2670,5 +2672,5 @@ def ask_create_config(path: Path) -> bool:
     return bool(answer and answer[0])
 
 
-def run(config: Config) -> None:
-    App(config).mainloop()
+def run(config: Config, password: str = "") -> None:
+    App(config, password).mainloop()

@@ -362,6 +362,15 @@ class App(tk.Tk):
 
     def _show_login(self) -> None:
         self._clear()
+        # Top right, like the main window: Exit (optional) right-most, then
+        # the login parameters.
+        header = ttk.Frame(self._container)
+        header.pack(fill="x")
+        self._login_exit_btn = ttk.Button(header, text="Exit", command=self._exit_app)
+        ttk.Button(
+            header, text="Set Login Parameters ...", command=self._set_login_parameters
+        ).pack(side="right", padx=4)
+        self._update_login_exit_button()
         frame = ttk.Frame(self._container)
         frame.place(relx=0.5, rely=0.4, anchor="center")
         ttk.Label(
@@ -399,9 +408,6 @@ class App(tk.Tk):
         )
         self._login_btn = ttk.Button(frame, text="Sign in", command=self._do_login)
         self._login_btn.grid(row=5, column=0, columnspan=2, pady=(10, 4))
-        ttk.Button(
-            frame, text="Set Login Parameters ...", command=self._set_login_parameters
-        ).grid(row=6, column=0, columnspan=2, pady=(0, 4))
         for w in (user, pw):
             w.bind("<Return>", lambda _e: self._do_login())
         (pw if self._user_var.get() else user).focus_set()
@@ -466,6 +472,7 @@ class App(tk.Tk):
                 base_url=values["base_url"],
                 timezone=values["timezone"],
                 station=values["station"],
+                show_exit_button=values["exit"] == "1",
             )
         except ConfigError as exc:
             self._status.set(str(exc))
@@ -477,9 +484,11 @@ class App(tk.Tk):
             base_url=values["base_url"],
             timezone=values["timezone"],
             station=values["station"],
+            show_exit_button=values["exit"] == "1",
         )
         self._tz = ZoneInfo(values["timezone"])
         self._build_clients()
+        self._update_login_exit_button()
         if values["station"] != old.station:
             self._apply_station()
             self._show_login()  # shows the new station
@@ -523,6 +532,20 @@ class App(tk.Tk):
         self._login_btn.state(["!disabled"])
         self._auth.sign_out()
         self._status.set(f"Sign in failed: {exc}")
+
+    def _update_login_exit_button(self) -> None:
+        """Show or hide the Exit button of the login screen."""
+        button = self._login_exit_btn
+        # Optional (config show_exit_button, same setting as on the main screen).
+        shown = bool(button.winfo_manager())
+        if self.config_.show_exit_button and not shown:
+            others = button.master.pack_slaves()
+            if others:
+                button.pack(side="right", before=others[0])
+            else:
+                button.pack(side="right")
+        elif not self.config_.show_exit_button and shown:
+            button.pack_forget()
 
     def _update_exit_button(self) -> None:
         """Show or hide the Exit button as the configuration says."""
@@ -2466,6 +2489,7 @@ def _ask_login_parameters(parent: tk.Tk, config: Config) -> dict[str, str] | Non
         ),
         _check_login_parameters,
         choices={"station": (*STATIONS, OVERVIEW_STATION)},
+        flags=(("exit", "Show the Exit button", config.show_exit_button),),
     )
 
 

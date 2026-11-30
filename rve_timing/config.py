@@ -266,6 +266,7 @@ def save_login_parameters(
     base_url: str,
     timezone: str,
     station: str,
+    show_exit_button: bool,
     path: Path | None = None,
 ) -> None:
     """Store the values of the "Set Login Parameters" dialog."""
@@ -276,6 +277,7 @@ def save_login_parameters(
             "base_url": base_url,
             "timezone": timezone,
             "station": station,
+            "show_exit_button": show_exit_button,
         },
         path,
     )

@@ -1,6 +1,6 @@
 [project]
 name = "rve-remote-timing"
-version = "0.17.2"
+version = "0.17.3"
 requires-python = "~=3.13.0"
 dependencies = [
     "requests>=2.34.2",

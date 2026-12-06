@@ -32,6 +32,10 @@ USERNAME = None # Set e.g.: "start"
 PASSWORD = None # Set e.g.: "private password"
 SHOW_EXIT_BUTTON = None  # True or False
 
+# Paste configuration after this line
+
+# Paste configuration before this line
+
 sys.exit(
     main(
         client_id=CLIENT_ID,

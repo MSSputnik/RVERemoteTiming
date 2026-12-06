@@ -21,13 +21,14 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from .api import ApiClient, ApiError
 from .auth import AuthUnavailable, CognitoAuth
 from .config import (
+    AUTO_ADVANCE_MODES,
     OVERVIEW_STATION,
     STATIONS,
     UPSTREAM_STATION,
     Config,
     ConfigError,
+    save_auto_advance,
     save_auto_download,
-    save_auto_increment,
     save_display_settings,
     save_last_files,
     save_login_parameters,
@@ -194,7 +195,8 @@ class App(tk.Tk):
         self._context_loaded = False  # race info, or the station before
         self._boat_entry: ttk.Entry | None = None  # set by the record box
         self._focus_boat: int | None = None  # boat to scroll to on next render
-        self._fresh_view = True  # scroll to the boats due now on next render
+        self._fresh_view = True  # scroll to the next boat on next render
+        self._planned_rows: list[Row] = []  # rows of the station view, in order
 
         self._activity = 0  # requests in flight (Tk thread only)
         self._flash_until = 0.0
@@ -711,15 +713,28 @@ class App(tk.Tk):
         entry_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 4))
         self._build_information_box(row)
         # Packed first so it takes the bottom strip, right aligned.
-        self._auto_inc_var = tk.BooleanVar(value=self.config_.auto_increment)
-        auto_inc = ttk.Checkbutton(
-            entry_frame,
-            text="Auto increment",
-            underline=5,  # the "i", shortcut i
-            variable=self._auto_inc_var,
-            command=self._toggle_auto_increment,
+        self._auto_mode_var = tk.StringVar(value=self.config_.auto_advance)
+        auto_frame = ttk.Frame(entry_frame)
+        auto_frame.pack(side="bottom", anchor="e")
+        ttk.Label(auto_frame, text="After recording (i):").pack(
+            side="left", padx=(0, 4)
         )
-        auto_inc.pack(side="bottom", anchor="e")
+        auto_buttons = [
+            ttk.Radiobutton(
+                auto_frame,
+                text=text,
+                value=mode,
+                variable=self._auto_mode_var,
+                command=self._save_auto_mode,
+            )
+            for mode, text in (
+                ("none", "None"),
+                ("increment", "Auto increment"),
+                ("next", "Auto next"),
+            )
+        ]
+        for button in auto_buttons:
+            button.pack(side="left", padx=2)
         ttk.Label(entry_frame, text="Boat number").pack(side="left")
         self._boat_var = tk.StringVar()
         # Large number; fill="y" stretches the field to the height of the
@@ -752,7 +767,7 @@ class App(tk.Tk):
             side="right"
         )
         # The arrow buttons are left out: the Up and Down keys do the same.
-        return [boat, record, auto_inc]
+        return [boat, record, *auto_buttons]
 
     def _build_bar(self) -> list[tk.Widget]:
         """The bar above the list. Returns its widgets in Tab order."""
@@ -1064,9 +1079,30 @@ class App(tk.Tk):
             action()
 
     def _flip_auto_increment(self) -> None:
-        """Shortcut i: switch "Auto increment" on or off."""
-        self._auto_inc_var.set(not self._auto_inc_var.get())
-        self._toggle_auto_increment()
+        """Shortcut i: switch to the next of None, Auto increment, Auto next."""
+        mode = self._auto_mode_var.get()
+        modes = AUTO_ADVANCE_MODES
+        self._auto_mode_var.set(modes[(modes.index(mode) + 1) % len(modes)])
+        self._save_auto_mode()
+
+    def _next_planned_boat(self, boat: int) -> int | None:
+        """The boat after this one in the list that is still to be recorded."""
+        rows = self._planned_rows
+        done = {
+            i["boat_number"]
+            for i in self._all_items
+            if i["current"] and not i.get("deleted")
+        }
+        done |= {p.boat_number for p in self._pending if not p.deleted}
+        done.add(boat)
+        start = next((n + 1 for n, r in enumerate(rows) if r.boat == boat), 0)
+        for row in rows[start:]:
+            if row.unknown or row.boat in done:
+                continue
+            if self._upstream_station and not row.waiting:
+                continue
+            return row.boat
+        return None
 
     def _step_boat(self, delta: int) -> None:
         """Change the boat number without recording it."""
@@ -1089,7 +1125,13 @@ class App(tk.Tk):
         self._pending.append(
             PendingEntry(uuid.uuid4(), int(text), passed_at=now, recorded_at=now)
         )
-        self._boat_var.set(str(int(text) + 1) if self._auto_inc_var.get() else "")
+        mode = self._auto_mode_var.get()
+        following: int | None = None
+        if mode == "increment":
+            following = int(text) + 1
+        elif mode == "next":
+            following = self._next_planned_boat(int(text))
+        self._boat_var.set("" if following is None else str(following))
         self._update_pending_label()
         self._send_pending()
 
@@ -1268,9 +1310,9 @@ class App(tk.Tk):
             dt = dt.astimezone(self._tz)
         return dt.strftime("%H:%M:%S")
 
-    def _toggle_auto_increment(self) -> None:
+    def _save_auto_mode(self) -> None:
         try:
-            save_auto_increment(self._auto_inc_var.get())
+            save_auto_advance(self._auto_mode_var.get())
         except ConfigError as exc:
             self._status.set(f"Cannot save the setting: {exc}")
 
@@ -1931,6 +1973,8 @@ class App(tk.Tk):
         else:
             self._tree.yview_moveto(top)
         if not show_all:
+            if not self._overview:
+                self._planned_rows = shown
             self._suggest_boat(shown)
 
     def _tree_clicked(self, event: tk.Event) -> None:
@@ -1963,29 +2007,11 @@ class App(tk.Tk):
         self._boat_suggested = True
         if self._boat_var.get().strip():
             return
-        boat: int | None = None
-        if self._upstream_station:
-            # First boat that passed the station before and not this one yet.
-            boat = next((r.boat for r in rows if r.waiting), None)
-        else:
-            recorded = {
-                i["boat_number"]
-                for i in self._all_items
-                if i["current"] and not i.get("deleted")
-            }
-            now = self._now().time()
-            start = next(
-                (n for n, r in enumerate(rows) if r.planned and r.planned >= now), 0
-            )
-            # Planned order, from the boats due now on, first one not recorded.
-            boat = next(
-                (
-                    r.boat
-                    for r in rows[start:]
-                    if not r.unknown and r.boat not in recorded
-                ),
-                None,
-            )
+        idx = self._next_index(rows)
+        boat = rows[idx].boat if idx is not None else None
+        if idx is not None:
+            # The list was drawn before the data was complete: jump to the boat.
+            self._scroll_to_focus(rows, False)
         if boat is not None:
             self._boat_var.set(str(boat))
             if self._boat_entry is not None:
@@ -2036,18 +2062,24 @@ class App(tk.Tk):
             for n, row in enumerate(rows):
                 if row.boat == self._focus_boat:
                     return n
+        idx = self._next_index(rows)
+        return idx if idx is not None else max(0, len(rows) - 1)
+
+    def _next_index(self, rows: list[Row]) -> int | None:
+        """Row of the next boat to track; the current time is not used."""
         if self._upstream_station:
-            # First boat to expect here, i.e. not passed this station yet.
-            for n, row in enumerate(rows):
-                if row.waiting:
-                    return n
-            return len(rows) - 1
-        now = self._now().time()
-        planned = [(n, r.planned) for n, r in enumerate(rows) if r.planned]
-        for n, start in planned:
-            if start >= now:
-                return n
-        return planned[-1][0] if planned else 0
+            # First boat that passed the station before and not this one yet.
+            return next((n for n, r in enumerate(rows) if r.waiting), None)
+        recorded = {
+            i["boat_number"]
+            for i in self._all_items
+            if i["current"] and not i.get("deleted")
+        }
+        # Planned order, first boat that is not recorded yet.
+        return next(
+            (n for n, r in enumerate(rows) if not r.unknown and r.boat not in recorded),
+            None,
+        )
 
     def _selected_item(self) -> dict[str, Any] | None:
         sel = self._tree.selection()

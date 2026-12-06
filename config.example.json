@@ -5,7 +5,7 @@
   "base_url": "https://langstrecke-api.mssputnik.click",
   "username": "",
   "timezone": "Europe/Berlin",
-  "auto_increment": false,
+  "auto_advance": "none",
   "show_all_records": false,
   "race_info_interval_minutes": 10
 }

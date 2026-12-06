@@ -28,6 +28,8 @@ class ConfigMissing(ConfigError):
         self.path = path
 
 
+AUTO_ADVANCE_MODES = ("none", "increment", "next")
+
 # Written when the user lets the app create the configuration file. The login
 # parameters are filled in later in the app ("Set Login Parameters ...").
 DEFAULT_CONFIG: dict[str, object] = {
@@ -37,7 +39,7 @@ DEFAULT_CONFIG: dict[str, object] = {
     "base_url": "https://langstrecke-api.mssputnik.click",
     "username": "",
     "timezone": "Europe/Berlin",
-    "auto_increment": False,
+    "auto_advance": "none",
     "show_all_records": False,
     "race_info_interval_minutes": 5,
     "rows_before_focus": 5,
@@ -94,7 +96,8 @@ class Config:
     region: str = ""
     username: str = ""
     timezone: str = "Europe/Berlin"
-    auto_increment: bool = False
+    # Boat number after "Record now": "none", "increment" or "next" (planned).
+    auto_advance: str = "none"
     show_all_records: bool = False
     race_info_interval_minutes: int = 5  # 0 disables the automatic pull
     rows_before_focus: int = 5  # rows shown above the boat just recorded
@@ -140,9 +143,17 @@ def load_config(path: Path | None = None) -> Config:
     except (ZoneInfoNotFoundError, ValueError, OSError):
         raise ConfigError(f"Unknown timezone '{timezone}'.") from None
 
-    auto_increment = raw.get("auto_increment", False)
-    if not isinstance(auto_increment, bool):
-        raise ConfigError("auto_increment must be true or false.")
+    # "auto_increment" (true/false) is the setting of older versions.
+    auto_advance = raw.get("auto_advance")
+    if auto_advance is None:
+        legacy = raw.get("auto_increment", False)
+        if not isinstance(legacy, bool):
+            raise ConfigError("auto_increment must be true or false.")
+        auto_advance = "increment" if legacy else "none"
+    if auto_advance not in AUTO_ADVANCE_MODES:
+        raise ConfigError(
+            f"auto_advance must be one of {', '.join(AUTO_ADVANCE_MODES)}."
+        )
 
     show_all_records = raw.get("show_all_records", False)
     if not isinstance(show_all_records, bool):
@@ -202,7 +213,7 @@ def load_config(path: Path | None = None) -> Config:
         region=str(raw.get("region", "")),
         username=str(raw.get("username", "")),
         timezone=timezone,
-        auto_increment=auto_increment,
+        auto_advance=auto_advance,
         show_all_records=show_all_records,
         race_info_interval_minutes=race_info_interval_minutes,
         rows_before_focus=rows_before_focus,
@@ -306,9 +317,10 @@ def save_auto_download(states: dict[str, bool], path: Path | None = None) -> Non
     _update_config("auto_download", dict(states), path)
 
 
-def save_auto_increment(value: bool, path: Path | None = None) -> None:
-    """Store the state of the "Auto increment" checkbox."""
-    _update_config("auto_increment", value, path)
+def save_auto_advance(value: str, path: Path | None = None) -> None:
+    """Store the choice "none", "increment" or "next"."""
+    # The old key is removed, so it cannot disagree with the new one.
+    _update_config_many({"auto_advance": value, "auto_increment": None}, path)
 
 
 def save_show_all_records(value: bool, path: Path | None = None) -> None:

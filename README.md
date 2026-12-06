@@ -57,12 +57,18 @@ Optional:
 
 - `username`: pre-fills the username on the sign-in screen. The app saves it
   after each successful sign-in with the password.
-- `auto_advance`: `"none"` (default), `"increment"` or `"next"`. It sets the
+- `auto_advance`: `"none"`, `"increment"` or `"next"` (default). It sets the
   boat number after each "Record now": empty, the number plus one, or the next
   boat in the list that is not recorded yet (for numbers that are missing or
-  out of order). It is the start value of the "After recording" choice. The
-  app writes it back when you change the choice. Older files with
+  out of order). It is the start value of the "After recording" choice
+  ("None", "Increment", "Next"). The app writes it back when you change the
+  choice. Older files with
   `auto_increment` (`true` or `false`) still work: `true` means `"increment"`.
+- `clock_position`: `"B"` (default), `"A"` or `"off"`. The running clock
+  (`hh:mm:ss`, 24 hours, in the configured timezone) of the station view. `A`
+  puts it between the "Record passing time" and "Information" boxes (landscape
+  devices), `B` below those two boxes, above the list (portrait devices). The "Settings ..." button
+  changes it, and the change applies at once.
 - `race_info_interval_minutes`: how often the race info (at `3000m` and
   `6000m` also the timings of the station before) is pulled automatically.
   Default `5`, `0` turns the automatic pull off. The "Settings ..." button of
@@ -125,14 +131,14 @@ and the username cleared, then you fill in the rest.
    boat number by one without recording it. The keys `h` (up) and `r` (down)
    do the same, for keyboards without arrow keys. They work in the "Change
    boat" dialog as well. The Tab key moves from the boat
-   number to "Record now", the three "After recording" choices,
-   "Show all records", "Restore"
+   number to "Record now", the "After recording" choices "None",
+   "Increment" and "Next", "Show all records", "Restore"
    (when shown), "Edit time", "Delete" and "Refresh", then to the buttons at
    the top ("Settings", "Sign out") and back to the boat number. Shift+Tab
    goes the other way.
    One-letter shortcuts work anywhere in the station view, also in the boat
-   number field (the letter is not typed there): `s` records, `i` cycles the "After recording"
-   choice, `e` edits the time of the selected entry, `c` changes
+   number field (the letter is not typed there): `s` records, `i` cycles
+   the "After recording" choice (None, Increment, Next), `e` edits the time of the selected entry, `c` changes
    its boat number and `d` deletes it (after a confirmation: Enter
    confirms, ESC cancels). The
    letter is underlined on the button. Upper case works too.

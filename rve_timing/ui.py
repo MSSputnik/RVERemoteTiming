@@ -39,6 +39,14 @@ from .config import (
 from .version import APP_NAME, APP_VERSION
 
 RETRY_INTERVAL_MS = 10_000
+
+CLOCK_FONT = ("TkDefaultFont", 22)
+# Choices of the clock in the settings dialog, by config value.
+CLOCK_CHOICES = {
+    "A": "A: between the boxes (landscape)",
+    "B": "B: below the boxes (portrait)",
+    "off": "Not shown",
+}
 # The information text of the Regattaleitung (POST /information).
 INFORMATION_MAX_LENGTH = 300
 
@@ -201,6 +209,8 @@ class App(tk.Tk):
         self._activity = 0  # requests in flight (Tk thread only)
         self._flash_until = 0.0
         self._blink_on = True
+        # Running clock (hh:mm:ss, 24 h), see _apply_clock_position.
+        self._clock_var = tk.StringVar()
 
         self._status = tk.StringVar(value="Please sign in.")
         bottom = ttk.Frame(self)
@@ -225,6 +235,7 @@ class App(tk.Tk):
 
         self.after(100, self._poll_results)
         self.after(BLINK_INTERVAL_MS, self._blink)
+        self._clock_tick()
         self.after(RETRY_INTERVAL_MS, self._retry_timer)
         self._race_timer_id: str | None = None
         # Automatic download of the exports (Regattaleitung).
@@ -312,6 +323,26 @@ class App(tk.Tk):
     def _finish(self, callback: Callable[[], None]) -> None:
         self._activity = max(0, self._activity - 1)
         callback()
+
+    def _clock_tick(self) -> None:
+        """Show the current time and run again at the start of the next second."""
+        now = self._now()
+        self._clock_var.set(now.strftime("%H:%M:%S"))
+        self.after(1000 - now.microsecond // 1000 + 5, self._clock_tick)
+
+    def _apply_clock_position(self) -> None:
+        """Show the clock at position A or B, or hide it (config clock_position)."""
+        # Only the station view has a clock; the overview has no record box.
+        position = "off" if self._overview else self.config_.clock_position
+        if not self._overview:
+            if position == "A":
+                self._clock_a.grid()
+            else:
+                self._clock_a.grid_remove()
+        if position == "B":
+            self._clock_b.pack(fill="x", pady=(0, 8), before=self._list_bar)
+        else:
+            self._clock_b.pack_forget()
 
     def _blink(self) -> None:
         """Flicker the bolt while requests are running, solid otherwise."""
@@ -618,7 +649,16 @@ class App(tk.Tk):
         if self._overview:
             body_tabs = self._build_overview_bar()
         else:
-            body_tabs = self._build_record_box() + self._build_bar()
+            record_tabs = self._build_record_box()
+            # Clock position B: below the two boxes, above the bar of the
+            # list. Packed in front of the bar when shown, see
+            # _apply_clock_position.
+            self._clock_b = ttk.LabelFrame(self._container, text="Time", padding=4)
+            ttk.Label(
+                self._clock_b, textvariable=self._clock_var, font=CLOCK_FONT
+            ).pack()
+            body_tabs = record_tabs + self._build_bar()
+            self._apply_clock_position()
         if self._overview:
             # Tab order: the header, the bar above the list (download buttons,
             # Refresh), then the auto download checkboxes, left to right.
@@ -708,14 +748,57 @@ class App(tk.Tk):
         row.pack(fill="x", pady=8)
         # uniform: the widths stay strictly 28 : 22, whatever the content needs.
         row.columnconfigure(0, weight=28, uniform="record_row")
-        row.columnconfigure(1, weight=22, uniform="record_row")
+        row.columnconfigure(2, weight=22, uniform="record_row")
         entry_frame = ttk.LabelFrame(row, text="Record passing time", padding=8)
         entry_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 4))
+        # Clock position A: column 1, between the two boxes. It takes only the
+        # width it needs; hidden, the column has no width.
+        self._clock_a = ttk.LabelFrame(row, text="Time", padding=8)
+        self._clock_a.grid(row=0, column=1, sticky="nsew", padx=4)
+        self._clock_a_label = ttk.Label(
+            self._clock_a, textvariable=self._clock_var, font=CLOCK_FONT
+        )
+        self._clock_a_label.pack(expand=True)
         self._build_information_box(row)
-        # Packed first so it takes the bottom strip, right aligned.
+        # Two rows, each centered in the frame: the boat number with its
+        # buttons, and below it the choice what follows a recording.
+        top = ttk.Frame(entry_frame)
+        top.pack(anchor="center")
+        self._boat_var = tk.StringVar()
+        # Large number; fill="y" stretches the field to the height of the
+        # two arrow buttons next to it.
+        boat = ttk.Entry(
+            top,
+            textvariable=self._boat_var,
+            width=6,
+            font=("TkDefaultFont", 22),
+            justify="center",
+        )
+        boat.pack(side="left", padx=(0, 6), fill="y")
+        boat.bind("<Return>", lambda _e: self._record())
+        # The entry would insert the typed letter, so the shortcuts are handled
+        # here and the key is stopped ("break").
+        for letter, action in self._shortcuts.items():
+            for key in (f"<{letter}>", f"<{letter.upper()}>"):
+                boat.bind(key, lambda _e, a=action: self._shortcut(a) or "break")
+        boat.focus_set()
+        self._boat_entry = boat
+        arrows = ttk.Frame(top)
+        arrows.pack(side="left", padx=(0, 6))
+        self._arrow_button(arrows, True, lambda: self._step_boat(1)).pack()
+        self._arrow_button(arrows, False, lambda: self._step_boat(-1)).pack()
+        record = ttk.Button(top, text="Record now (s)", command=self._record)
+        record.pack(side="left")
+        self._main_active = True
+        self._pending_var = tk.StringVar()
+        # A fixed width: the row must not move when "n unsent" appears.
+        ttk.Label(top, textvariable=self._pending_var, foreground="#b00", width=9).pack(
+            side="left", padx=(6, 0)
+        )
+
         self._auto_mode_var = tk.StringVar(value=self.config_.auto_advance)
         auto_frame = ttk.Frame(entry_frame)
-        auto_frame.pack(side="bottom", anchor="e")
+        auto_frame.pack(anchor="center", pady=(6, 0))
         ttk.Label(auto_frame, text="After recording (i):").pack(
             side="left", padx=(0, 4)
         )
@@ -729,43 +812,12 @@ class App(tk.Tk):
             )
             for mode, text in (
                 ("none", "None"),
-                ("increment", "Auto increment"),
-                ("next", "Auto next"),
+                ("increment", "Increment"),
+                ("next", "Next"),
             )
         ]
         for button in auto_buttons:
             button.pack(side="left", padx=2)
-        ttk.Label(entry_frame, text="Boat number").pack(side="left")
-        self._boat_var = tk.StringVar()
-        # Large number; fill="y" stretches the field to the height of the
-        # two arrow buttons next to it.
-        boat = ttk.Entry(
-            entry_frame,
-            textvariable=self._boat_var,
-            width=6,
-            font=("TkDefaultFont", 22),
-            justify="center",
-        )
-        boat.pack(side="left", padx=6, fill="y")
-        boat.bind("<Return>", lambda _e: self._record())
-        # The entry would insert the typed letter, so the shortcuts are handled
-        # here and the key is stopped ("break").
-        for letter, action in self._shortcuts.items():
-            for key in (f"<{letter}>", f"<{letter.upper()}>"):
-                boat.bind(key, lambda _e, a=action: self._shortcut(a) or "break")
-        boat.focus_set()
-        self._boat_entry = boat
-        arrows = ttk.Frame(entry_frame)
-        arrows.pack(side="left", padx=(0, 6))
-        self._arrow_button(arrows, True, lambda: self._step_boat(1)).pack()
-        self._arrow_button(arrows, False, lambda: self._step_boat(-1)).pack()
-        record = ttk.Button(entry_frame, text="Record now (s)", command=self._record)
-        record.pack(side="left")
-        self._main_active = True
-        self._pending_var = tk.StringVar()
-        ttk.Label(entry_frame, textvariable=self._pending_var, foreground="#b00").pack(
-            side="right"
-        )
         # The arrow buttons are left out: the Up and Down keys do the same.
         return [boat, record, *auto_buttons]
 
@@ -773,6 +825,7 @@ class App(tk.Tk):
         """The bar above the list. Returns its widgets in Tab order."""
         bar = ttk.Frame(self._container)
         bar.pack(fill="x")
+        self._list_bar = bar  # clock position B is packed in front of it
         ttk.Label(bar, text="Recorded timings").pack(side="left")
         self._show_all_var = tk.BooleanVar(value=self.config_.show_all_records)
         show_all = ttk.Checkbutton(
@@ -988,6 +1041,11 @@ class App(tk.Tk):
                     "Rows shown above the recorded boat",
                     str(cfg.rows_before_focus),
                 ),
+                *(
+                    (("clock", "Clock", CLOCK_CHOICES[cfg.clock_position]),)
+                    if not self._overview
+                    else ()
+                ),
                 # Auto download only exists in the overview mode.
                 *(
                     (
@@ -1003,19 +1061,25 @@ class App(tk.Tk):
             ),
             _check_settings,
             flags=(("exit", "Show the Exit button", cfg.show_exit_button),),
+            choices={"clock": tuple(CLOCK_CHOICES.values())},
         )
         if values is None:
             return
         interval = int(values["interval"])
         rows = int(values["rows"])
         show_exit = values["exit"] == "1"
+        # The overview has no clock; the stored value stays as it is.
+        clock = next(
+            (k for k, v in CLOCK_CHOICES.items() if v == values.get("clock")),
+            cfg.clock_position,
+        )
         # Outside the overview mode the stored value stays as it is.
         auto_interval = int(
             values.get("auto_interval", cfg.auto_download_interval_minutes)
         )
         try:
             save_display_settings(
-                values["timezone"], interval, rows, show_exit, auto_interval
+                values["timezone"], interval, rows, show_exit, auto_interval, clock
             )
         except ConfigError as exc:
             self._status.set(str(exc))
@@ -1027,7 +1091,9 @@ class App(tk.Tk):
             rows_before_focus=rows,
             show_exit_button=show_exit,
             auto_download_interval_minutes=auto_interval,
+            clock_position=clock,
         )
+        self._apply_clock_position()
         self._update_exit_button()
         self._schedule_auto_timer()
         self._auto_text.set("")
@@ -1079,7 +1145,7 @@ class App(tk.Tk):
             action()
 
     def _flip_auto_increment(self) -> None:
-        """Shortcut i: switch to the next of None, Auto increment, Auto next."""
+        """Shortcut i: switch to the next of None, Increment, Next."""
         mode = self._auto_mode_var.get()
         modes = AUTO_ADVANCE_MODES
         self._auto_mode_var.set(modes[(modes.index(mode) + 1) % len(modes)])
@@ -1352,7 +1418,7 @@ class App(tk.Tk):
         """Calm box with standing information, e.g. the phone number of the
         Regattaleitung (GET /information)."""
         box = ttk.LabelFrame(row, text="Information", padding=8)
-        box.grid(row=0, column=1, sticky="nsew", padx=(4, 0))
+        box.grid(row=0, column=2, sticky="nsew", padx=(4, 0))
         background = ttk.Style(self).lookup("TFrame", "background") or "#f0f0f0"
         scroll = ttk.Scrollbar(box, orient="vertical")
         # A read-only Text: it wraps at the actual width. width=1 keeps its

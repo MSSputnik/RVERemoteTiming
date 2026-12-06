@@ -4,4 +4,4 @@ Keep APP_VERSION in sync with `version` in pyproject.toml.
 """
 
 APP_NAME = "RVE Remote Timing"
-APP_VERSION = "0.19.0"
+APP_VERSION = "0.20.0"

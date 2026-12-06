@@ -29,6 +29,7 @@ class ConfigMissing(ConfigError):
 
 
 AUTO_ADVANCE_MODES = ("none", "increment", "next")
+CLOCK_POSITIONS = ("A", "B", "off")
 
 # Written when the user lets the app create the configuration file. The login
 # parameters are filled in later in the app ("Set Login Parameters ...").
@@ -39,11 +40,12 @@ DEFAULT_CONFIG: dict[str, object] = {
     "base_url": "https://langstrecke-api.mssputnik.click",
     "username": "",
     "timezone": "Europe/Berlin",
-    "auto_advance": "none",
+    "auto_advance": "next",
     "show_all_records": False,
     "race_info_interval_minutes": 5,
     "rows_before_focus": 5,
     "show_exit_button": False,
+    "clock_position": "B",
     "auto_download_interval_minutes": 5,
     "auto_download": {},
 }
@@ -97,11 +99,13 @@ class Config:
     username: str = ""
     timezone: str = "Europe/Berlin"
     # Boat number after "Record now": "none", "increment" or "next" (planned).
-    auto_advance: str = "none"
+    auto_advance: str = "next"
     show_all_records: bool = False
     race_info_interval_minutes: int = 5  # 0 disables the automatic pull
     rows_before_focus: int = 5  # rows shown above the boat just recorded
     show_exit_button: bool = False  # "Exit" button right of "Sign out"
+    # Running clock: A between the record and information boxes, B below the list.
+    clock_position: str = "B"
     auto_download_interval_minutes: int = 5  # Regattaleitung; 0 disables it
     # Regattaleitung: stations whose export is saved automatically.
     auto_download: dict[str, bool] = field(default_factory=dict)
@@ -146,10 +150,13 @@ def load_config(path: Path | None = None) -> Config:
     # "auto_increment" (true/false) is the setting of older versions.
     auto_advance = raw.get("auto_advance")
     if auto_advance is None:
-        legacy = raw.get("auto_increment", False)
-        if not isinstance(legacy, bool):
+        legacy = raw.get("auto_increment")
+        if legacy is None:
+            auto_advance = "next"
+        elif not isinstance(legacy, bool):
             raise ConfigError("auto_increment must be true or false.")
-        auto_advance = "increment" if legacy else "none"
+        else:
+            auto_advance = "increment" if legacy else "none"
     if auto_advance not in AUTO_ADVANCE_MODES:
         raise ConfigError(
             f"auto_advance must be one of {', '.join(AUTO_ADVANCE_MODES)}."
@@ -178,6 +185,12 @@ def load_config(path: Path | None = None) -> Config:
     show_exit_button = raw.get("show_exit_button", False)
     if not isinstance(show_exit_button, bool):
         raise ConfigError("show_exit_button must be true or false.")
+
+    clock_position = raw.get("clock_position", "B")
+    if clock_position not in CLOCK_POSITIONS:
+        raise ConfigError(
+            f"clock_position must be one of {', '.join(CLOCK_POSITIONS)}."
+        )
 
     auto_download_interval_minutes = raw.get("auto_download_interval_minutes", 5)
     if (
@@ -218,6 +231,7 @@ def load_config(path: Path | None = None) -> Config:
         race_info_interval_minutes=race_info_interval_minutes,
         rows_before_focus=rows_before_focus,
         show_exit_button=show_exit_button,
+        clock_position=clock_position,
         auto_download_interval_minutes=auto_download_interval_minutes,
         auto_download=auto_download,
         refresh_token=refresh_token,
@@ -292,6 +306,7 @@ def save_display_settings(
     rows_before_focus: int,
     show_exit_button: bool,
     auto_download_interval_minutes: int,
+    clock_position: str,
     path: Path | None = None,
 ) -> None:
     """Store the values of the "Settings" dialog of the main window."""
@@ -302,6 +317,7 @@ def save_display_settings(
             "rows_before_focus": rows_before_focus,
             "show_exit_button": show_exit_button,
             "auto_download_interval_minutes": auto_download_interval_minutes,
+            "clock_position": clock_position,
         },
         path,
     )

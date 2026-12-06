@@ -152,8 +152,7 @@ and the username cleared, then you fill in the rest.
    info the list is a plain list of timings, newest first.
    - The list scrolls so that the boat you just recorded, edited or deleted
      is visible with the `rows_before_focus` rows (default 5) before it.
-     After a start or "Refresh" it scrolls to the first boat whose planned
-     start is not yet over.
+     After a start or "Refresh" it scrolls to the next boat to record.
    - The race info (and the timings of the station before) is pulled at
      start, on "Refresh" and every
      `race_info_interval_minutes` minutes. The scroll position stays as it is
@@ -169,6 +168,11 @@ and the username cleared, then you fill in the rest.
      the first of them. Boats you recorded that are missing at the station
      before are highlighted and shown behind the boat that passed your
      station last before them. No offset between the stations is calculated.
+   - Each station only lists the boats whose race passes it, by the race
+     distance `distance_m` of the race info: `start` and `3000m` all boats,
+     `6000m` only the boats of 6000 m races. Boats without `distance_m`
+     (uploaded before the field existed) are listed everywhere. A boat with a
+     timing at your station is always listed, so the entry can be corrected.
    - Tick "Show all records" to see every entry instead, including
      corrections and delete markers (greyed out). The columns change to Boat,
      Passed at, Recorded at, Current and Deleted, and the race info is not
@@ -227,9 +231,12 @@ The list shows every boat of the race info, ordered by planned start, with
 the columns Race, Boat, Club, Distance, Planned start and the current passing
 time at Start, 3000m and 6000m. An empty cell means the boat has not passed
 that station yet, `(deleted)` means its current entry there is a delete
-marker. Boats that passed 6000m are shown in grey. Boats with a timing that
+marker. Finished boats are shown in grey: boats of a 3000 m race
+(`distance_m` 3000 in the race info) with a time at 3000m, all others with a
+time at 6000m. Boats with a timing that
 are not in the race info are highlighted in yellow and placed by their
-passing time at the start. The list scrolls to the boats due now.
+passing time at the start. After the sign-in and on "Refresh" the list
+scrolls to the first boat that is not finished yet.
 
 The race info and the timings of all three stations are pulled at sign-in, on
 "Refresh" and every `race_info_interval_minutes` minutes. The user needs the

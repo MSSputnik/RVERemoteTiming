@@ -149,6 +149,39 @@ def _parse_planned(value: Any) -> time | None:
         return None
 
 
+# Position of every station on the course, in meters from the start.
+STATION_DISTANCE_M = {"start": 0, "3000m": 3000, "6000m": 6000}
+
+
+def _distance_m(race: dict[str, Any] | None) -> int | None:
+    """Race distance in meters (distance_m), None when not known.
+
+    It is missing for boats uploaded before the field existed.
+    """
+    value = race.get("distance_m") if race else None
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
+def _passes(race: dict[str, Any] | None, station: str) -> bool:
+    """True when the boat of this race passes the station.
+
+    A boat without a known distance passes every station, so it is never lost.
+    """
+    distance = _distance_m(race)
+    return distance is None or STATION_DISTANCE_M[station] <= distance
+
+
+def _finish_station(race: dict[str, Any] | None) -> str:
+    """The last station of the race: 3000m for 3000 m races, else 6000m."""
+    distance = _distance_m(race)
+    if distance is None:
+        return "6000m"
+    reached = [s for s in STATIONS if STATION_DISTANCE_M[s] <= distance]
+    return reached[-1] if reached else "6000m"
+
+
 class App(tk.Tk):
     def __init__(self, config: Config, password: str = "") -> None:
         super().__init__()
@@ -877,7 +910,7 @@ class App(tk.Tk):
         ttk.Label(bar, text="Overview of all stations").pack(side="left")
         ttk.Label(
             bar,
-            text="yellow: not in race info    grey: passed 6000m",
+            text="yellow: not in race info    grey: finished",
             foreground="#666",
         ).pack(side="left", padx=12)
         refresh = ttk.Button(bar, text="Refresh", command=self._refresh_clicked)
@@ -1764,8 +1797,16 @@ class App(tk.Tk):
             for i in self._all_items
             if i["current"] and not i.get("deleted")
         }
+        # Only the boats that pass this station (distance_m); a boat with a
+        # timing here is always shown, so the entry can still be corrected.
+        station = self.config_.station
         races = sorted(
-            (r for r in self._race_info if not r.get("deleted")),
+            (
+                r
+                for r in self._race_info
+                if not r.get("deleted")
+                and (_passes(r, station) or r["boat_number"] in current)
+            ),
             key=lambda r: (
                 _parse_planned(r.get("planned_start")) or time.max,
                 r["boat_number"],
@@ -1859,7 +1900,8 @@ class App(tk.Tk):
                 texts["club"] = "(not in race info)"
                 texts["planned"] = f"~{planned.strftime('%H:%M:%S')}" if planned else ""
             values = tuple(texts.get(c, "") for c in TREE_COLUMNS)
-            last = current["6000m"].get(boat)
+            # Finished: a time at the last station of its race (distance_m).
+            last = current[_finish_station(race)].get(boat)
             finished = bool(last and not last.get("deleted"))
             return Row(
                 iid,
@@ -1950,8 +1992,13 @@ class App(tk.Tk):
 
         rows = []
         passed_here: dict[int, datetime] = {}  # boat -> passing time at this station
+        station = self.config_.station
         for boat, up in sorted(before.items(), key=lambda b: (passed_dt(b[1]), b[0])):
             item = current.get(boat)
+            # Boats whose race ends before this station (distance_m) are not
+            # expected here; one with a timing here is still shown.
+            if item is None and not _passes(races.get(boat), station):
+                continue
             values = values_for(boat, item)
             values.append(self._fmt(up["passed_at"]))  # column "upstream"
             if item:
@@ -2123,7 +2170,7 @@ class App(tk.Tk):
         self._tree.yview_moveto(max(0, idx - above) / len(rows))
 
     def _focus_index(self, rows: list[Row]) -> int:
-        """Row of the boat just handled, else the first boat due from now on."""
+        """Row of the boat just handled, else the next boat (_next_index)."""
         if self._focus_boat is not None:
             for n, row in enumerate(rows):
                 if row.boat == self._focus_boat:
@@ -2133,6 +2180,11 @@ class App(tk.Tk):
 
     def _next_index(self, rows: list[Row]) -> int | None:
         """Row of the next boat to track; the current time is not used."""
+        if self._overview:
+            # Regattaleitung: first boat that is not finished yet.
+            return next(
+                (n for n, r in enumerate(rows) if "finished" not in r.tags), None
+            )
         if self._upstream_station:
             # First boat that passed the station before and not this one yet.
             return next((n for n, r in enumerate(rows) if r.waiting), None)

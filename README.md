@@ -306,6 +306,8 @@ needed. Users who must set a new password have to do that outside the app.
 | `rve_timing/version.py` | Application name and version. |
 | `rve_timing/__main__.py` | Entry point of `python -m rve_timing`. |
 | `main.py` | Launcher script for environments that cannot run a module. |
+| `build_exe.ps1` | Builds the Windows archive, see [Packaging](#packaging). |
+| `build_linux.sh` | Builds the Linux archive, see [Packaging](#packaging). |
 
 ## Linux
 
@@ -333,6 +335,65 @@ export UV_PROJECT_ENVIRONMENT=$HOME/.venvs/rve
 ```powershell
 uv run ruff check .
 uv run ruff format .
+```
+
+## Packaging
+
+Two scripts build a standalone version of the app with
+[PyInstaller](https://pyinstaller.org/), so Python is not needed on the target
+machine. Both make a folder build and pack it into an archive with the app
+version (`APP_VERSION`) and the platform in its name. PyInstaller is pinned in
+the scripts and only used for the build; it is not a project dependency.
+
+| Script | Platform | Archive |
+| --- | --- | --- |
+| `build_exe.ps1` | Windows | `dist\windows\RVERemoteTiming-<version>-windows.zip` |
+| `build_linux.sh` | Linux, WSL | `dist/linux/RVERemoteTiming-<version>-linux.tar.gz` |
+
+PyInstaller cannot cross-build: the Windows archive must be built on Windows
+and the Linux archive on Linux (WSL works). Run each script on its platform:
+
+```powershell
+.\build_exe.ps1
+```
+
+```bash
+bash build_linux.sh
+```
+
+The archive holds the folder `RVERemoteTiming` with the program, its
+`_internal` folder and `config.example.json`. Unpack it on the target machine,
+on Linux with `tar -xzf` (it keeps the executable bit). The program looks for
+`config.json` in its own folder, wherever it is started from.
+
+Notes:
+
+- `build_linux.sh` uses the virtual environment in `$HOME/.venvs/rve` (see
+  [Linux](#linux)), so the Windows `.venv` of a shared checkout stays as it is.
+- The Linux build uses the Tk of the Python in that environment. With the
+  Python that `uv` downloads, the program has the small bitmap font described
+  under [Linux](#linux).
+- The Linux program runs on systems with the same or a newer glibc than the
+  build machine, and needs a desktop (X11, or Wayland with XWayland).
+- The build output in `build/` and `dist/` is not committed.
+
+### Releases
+
+Every GitHub release carries both archives as release assets:
+
+1. Raise the version (see [Versioning](#versioning)), commit and tag it, for
+   example `v0.20.0`.
+2. Run `build_exe.ps1` on Windows and `build_linux.sh` on Linux or WSL.
+3. Create the GitHub release for the tag and attach
+   `RVERemoteTiming-<version>-windows.zip` and
+   `RVERemoteTiming-<version>-linux.tar.gz`.
+
+With the GitHub CLI, from the project folder:
+
+```bash
+gh release create v0.20.0 \
+  dist/windows/RVERemoteTiming-0.20.0-windows.zip \
+  dist/linux/RVERemoteTiming-0.20.0-linux.tar.gz
 ```
 
 ## Versioning
